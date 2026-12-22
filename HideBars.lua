@@ -1,23 +1,68 @@
--- HideBars: hides the bags bar, stance bar, pet bar and game menu (micro menu) bar.
--- /hidebars lists them; /hidebars <bags|menu|stance|pet> toggles one. Settings are per character.
+-- HideBars: hides the bags bar, game menu (micro menu) bar, stance bar, pet bar and XP bar.
+-- /hidebars lists them; /hidebars <bags|menu|stance|pet|xp> toggles one. Settings are per character.
 
 local hider = CreateFrame("Frame")
 hider:Hide()
+
+local db
+local hooked, saved = {}, {}
+local events = CreateFrame("Frame")
+
+-- XP bar: its container also shows reputation and sits in Edit Mode's layout next to the
+-- secure action bars, so the bar is made invisible and unclickable instead of hidden.
+local function UpdateXPBar(container)
+	local xp = StatusTrackingBarInfo.BarsEnum.Experience
+	local hide = db.xp
+	local bar = container.bars and container.bars[xp]
+	if bar then
+		bar:SetAlpha(hide and 0 or 1)
+		bar:EnableMouse(not hide)
+		if bar.ExhaustionTick then bar.ExhaustionTick:EnableMouse(not hide) end
+	end
+	-- The border art goes too, but only while this container is the one showing XP.
+	local art = (hide and container.shownBarIndex == xp) and 0 or 1
+	if container.BarFrameTexture then container.BarFrameTexture:SetAlpha(art) end
+	if container.HorizontalDividersPool then
+		for divider in container.HorizontalDividersPool:EnumerateActive() do
+			divider:SetAlpha(art)
+		end
+	end
+end
+
+local function ApplyXP(hide)
+	local manager = StatusTrackingBarManager
+	if not (manager and manager.barContainers and StatusTrackingBarInfo) then return end
+	if not hide and not saved.xp then return end
+	if not hooked[manager] then
+		hooked[manager] = true
+		for _, container in ipairs(manager.barContainers) do
+			local function update() if db.xp then UpdateXPBar(container) end end
+			for _, method in ipairs({ "ApplyPendingBarToShow", "UpdateDividers" }) do
+				if container[method] then hooksecurefunc(container, method, update) end
+			end
+			if container.FadeInAnimation then
+				container.FadeInAnimation:HookScript("OnFinished", function() C_Timer.After(0, update) end)
+			end
+		end
+	end
+	for _, container in ipairs(manager.barContainers) do
+		UpdateXPBar(container)
+	end
+	saved.xp = hide or nil
+end
 
 local bars = {
 	bags   = { name = "Bags bar",      frame = "BagsBar" },
 	menu   = { name = "Game menu bar", frame = "MicroMenu" },
 	stance = { name = "Stance bar",    frame = "StanceBar",    buttons = "StanceButton" },
 	pet    = { name = "Pet bar",       frame = "PetActionBar", buttons = "PetActionButton" },
+	xp     = { name = "XP bar",        apply = ApplyXP },
 }
-local order = { "bags", "menu", "stance", "pet" }
-
-local db
-local hooked, saved = {}, {}
-local events = CreateFrame("Frame")
+local order = { "bags", "menu", "stance", "pet", "xp" }
 
 local function Apply(key)
 	local info, hide = bars[key], db[key]
+	if info.apply then return info.apply(hide) end
 	local bar = _G[info.frame]
 	if not bar then return end
 
@@ -103,7 +148,7 @@ SlashCmdList.HIDEBARS = function(msg)
 		print(format("|cff33ff99HideBars|r: %s %s%s", bars[key].name,
 			db[key] and "hidden" or "shown", now and "" or " after combat"))
 	else
-		print("|cff33ff99HideBars|r: /hidebars <bags|menu|stance|pet> toggles a bar")
+		print("|cff33ff99HideBars|r: /hidebars <bags|menu|stance|pet|xp> toggles a bar")
 		for _, k in ipairs(order) do
 			print(format("   %s (%s): %s", bars[k].name, k, db[k] and "hidden" or "shown"))
 		end
