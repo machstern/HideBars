@@ -1,0 +1,7 @@
+## Interface: 16001
+## Title: HideBars
+## Notes: Hides the bags bar, stance bar, pet bar and game menu bar. Type /hidebars to toggle them.
+## Version: 1.0
+## SavedVariablesPerCharacter: HideBarsDB
+
+HideBars.lua
